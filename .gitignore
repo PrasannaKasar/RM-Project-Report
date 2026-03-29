@@ -1,1 +1,5 @@
-*pdf
+*.pdf
+codebaseforot/
+*.zip
+*.docx
+*references/
