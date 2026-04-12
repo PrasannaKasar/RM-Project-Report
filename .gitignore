@@ -1,1 +1,13 @@
-*pdf
+*.pdf
+codebaseforot/
+*.zip
+*.docx
+*references/
+FINALclaudework/final_report.aux
+FINALclaudework/final_report.fdb_latexmk
+FINALclaudework/final_report.fls
+FINALclaudework/final_report.log
+FINALclaudework/final_report.out
+FINALclaudework/final_report.pdf
+FINALclaudework/final_report.synctex.gz
+ot-waste-collection-if/

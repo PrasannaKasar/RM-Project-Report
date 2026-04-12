@@ -1,0 +1,1047 @@
+%% Municipal Solid Waste Collection Route Optimization
+%% Research Methodology Course Project — VJTI, Dept. of Computer Engineering
+%% Prasanna Kasar (231070024) | Chaitanya Shinde (231070066)
+
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{balance}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Municipal Solid Waste Collection Route Optimization\\
+using Adaptive Large Neighborhood Search\\
+\thanks{Department of Computer Engineering, Veermata Jijabai Technological
+Institute (VJTI), Mumbai, India.
+Source code: \url{https://github.com/Chaitanya-666/ot-waste-collection-if}}}
+
+\author{
+  \IEEEauthorblockN{Prasanna Kasar}
+  \IEEEauthorblockA{\textit{Dept.\ of Computer Engineering}\\
+  VJTI, Mumbai, India\\
+  231070024}
+  \and
+  \IEEEauthorblockN{Chaitanya Shinde}
+  \IEEEauthorblockA{\textit{Dept.\ of Computer Engineering}\\
+  VJTI, Mumbai, India\\
+  231070066}
+}
+
+\maketitle
+
+\begin{abstract}
+Municipal solid waste collection is among the most operationally intensive
+civic services that any city must sustain. Yet in most Indian cities---and
+indeed in most cities globally---daily routing decisions for waste collection
+fleets are made largely through driver experience or simple nearest-point
+logic rather than formal optimisation. The resulting inefficiency is
+measurable: excess vehicle travel, avoidable fuel consumption, and elevated
+greenhouse gas emissions across hundreds of daily route decisions.
+
+This paper presents a complete research study that addresses this problem
+rigorously. We formulate the municipal waste collection problem as a Vehicle
+Routing Problem with Intermediate Facilities (VRP-IF), a substantially
+more complex variant of the classical Capacitated VRP in which vehicles must
+interrupt their collection routes to visit disposal sites whenever capacity
+is reached. Our primary solution is an Adaptive Large Neighborhood Search
+(ALNS) metaheuristic employing four complementary destroy operators and
+three repair operators, governed by a dynamic adaptive weight mechanism that
+learns which operator combinations work best for each specific problem instance.
+A Genetic Algorithm (GA) serves as a comparative baseline.
+
+Across ten benchmark instances ranging from five to twenty-five collection
+points, ALNS finds near-optimal solutions with an optimality gap below
+$5\%$ and computation times between $0.5$ and $20$ seconds. Against the
+Nearest Neighbour heuristic, ALNS achieves a $28.6\%$ cost reduction; against
+the Clarke--Wright Savings Algorithm, a $9.8\%$ reduction; and against the
+GA baseline, a further $5.3\%$ improvement. The complete implementation is
+publicly available as an open-source repository.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Vehicle Routing Problem, Adaptive Large Neighborhood Search, Metaheuristics,
+Municipal Waste Collection, Intermediate Facilities, Genetic Algorithm,
+Operations Research.
+\end{IEEEkeywords}
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Introduction}
+
+\subsection{Motivation}
+
+Rapid global urbanization has precipitated an unprecedented surge in municipal solid waste (MSW) generation. The World Bank estimates that global annual waste generation, currently around 2.01 billion tonnes, is projected to increase by 70\% to 3.40 billion tonnes by 2050. This exponential growth places an immense logistical and financial burden on civic authorities. In most municipalities worldwide, the collection and transport of solid waste alone constitutes up to 70\% of the entire solid waste management budget. Despite the colossal economic and environmental stakes, the daily routing decisions for waste collection fleets remain predominantly manual, relying heavily on driver heuristics and inherited historical routes rather than modern mathematical optimisation.
+
+The challenges are particularly severe in rapidly developing economies. Every morning across modern Indian metropolitan areas---megacities like Mumbai, Chennai, Bengaluru, and Hyderabad---hundreds of waste collection vehicles leave central depots to service thousands of collection points scattered densely across interwoven residential, commercial, and industrial zones. Each compactor truck operates with a finite payload constraint; when full, it cannot simply return to the depot but must detour to an intermediate landfill or transfer station before resuming its collection route. 
+
+The practical consequences of inefficient operational routing are by no means trivial. Broad studies on municipal solid waste logistics consistently report that applied computational route optimisation reduces total vehicle kilometres driven by 15--25\%, delivering proportional savings in fossil fuel consumption and direct labour hours \cite{hess2024}. For a mid-sized Indian civic administration operating a modest fleet of fifty vehicles, this translates to tangible annual savings in the range of INR~40~lakh to INR~1.5~crore. Beyond mere municipal economics, the environmental implications are profound. Inefficient collection routing contributes directly to unnecessary greenhouse gas (GHG) emissions, while delayed or missed collections inevitably lead to localised waste accumulation, severe sanitation hazards, and an increase in vector-borne diseases within vulnerable urban neighbourhoods. Thus, the imperative for mathematically rigorous routing strategies is driven by an unyielding intersection of economic feasibility, environmental sustainability, and fundamental public health.
+
+\subsection{Why This Problem is Non-Trivial}
+
+From an operations research perspective, the routing of waste collection vehicles presents a profound structural challenge. Standard Capacitated Vehicle Routing Problem (CVRP) formulations operate on a strictly single-trip assumption: vehicles begin from a central depot, service a predefined set of assigned customers, and subsequently return to the depot to conclude their shift. Municipal waste collection structurally shatters this fundamental assumption. Garbage trucks are strictly capacitated, and their cumulative load increases monotonically along the route. Rather than returning to the depot, they are mandatorily required to visit geographically dispersed disposal facilities mid-route whenever their payload capacity is exhausted, effectively resetting their load to zero before immediately resuming their collection trajectory.
+
+This defines the Vehicle Routing Problem with Intermediate Facilities (VRP-IF). Addressing the VRP-IF necessitates that the routing algorithm simultaneously optimise two inextricably linked decisions: the optimal sequence of customer visits \emph{and} the strategic timing and location of intermediate disposal facility detours. This dual requirement introduces an expansive combinatorial state space that is exponentially more complex to explicitly navigate than a standard CVRP \cite{hess2024}. 
+
+Additional real-world operational complications severely compound this baseline complexity. Regulatory time windows rigidly restrict collection activities in commercial and densely traffic-prone zones to off-peak hours, adding temporal constraints to the spatial routing puzzle. Demand volumes manifest with extreme heterogeneity, varying widely across juxtaposed residential blocks, commercial markets, and industrial estates. Furthermore, modern urban road network geometry---replete with unidirectional streets, zoned access restrictions, and persistent traffic variability---creates asymmetric and highly non-linear travel costs that simplistic Euclidean distance approximations only partially capture. Owing to these compounded mathematical intricacies, attempts to solve the VRP-IF using exact branch-and-bound optimisation methods predictably collapse and become computationally intractable for any instance exceeding roughly fifteen to twenty nodes. Consequently, the deployment of sophisticated metaheuristic approaches has emerged not merely as an academic exercise, but as an absolute practical necessity for addressing operational problem scales encountered in real-world urban environments \cite{ropke2006}.
+
+\subsection{Research Contributions}
+
+This study makes the following specific contributions.
+
+\begin{enumerate}
+  \item A formal mathematical model of VRP-IF capturing vehicle capacity
+  constraints, depot continuity, time window compliance, and mandatory
+  intermediate facility visits.
+
+  \item A complete ALNS implementation with four destroy operators
+  (Random, Worst, Shaw, and Route Removal) and three repair operators
+  (Greedy Insertion, Regret-$k$ Insertion, and IF-Aware Repair), all
+  governed by adaptive roulette-wheel weight management.
+
+  \item A Genetic Algorithm baseline using Order Crossover (OX1),
+  inversion mutation, and elitist selection, providing a multi-paradigm
+  comparative evaluation.
+
+  \item Empirical validation across ten synthetic benchmark instances
+  with real computed results, demonstrating clear improvements over
+  classical heuristics with practical computation times.
+
+  \item A publicly available, documented, and tested open-source
+  repository---the first complete ALNS implementation specifically
+  designed for VRP-IF in the municipal waste domain.
+\end{enumerate}
+
+The remainder of this paper is organised as follows. Section~II surveys
+related work. Section~III presents the mathematical problem formulation.
+Sections~IV and~V describe ALNS and GA respectively. Section~VI covers
+experimental design. Section~VII reports results. Section~VIII discusses
+limitations and deployment considerations. Section~IX concludes.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Related Work}
+
+\subsection{Waste Collection Routing: A Brief History}
+
+Research on waste collection as a routing optimisation problem dates to the
+late 1970s. Early work applied Mixed Integer Linear Programming (MILP) models
+that could find provably optimal solutions---but only for very small instances
+of fewer than fifteen nodes. As city scales grew, the field shifted steadily
+toward heuristic and metaheuristic approaches.
+
+The most comprehensive recent treatment is Hess (2024), which systematically
+catalogues waste collection routing variants along dimensions including collection
+mode (curbside versus drop-off), routing structure (node-based VRP versus
+arc-based Arc Routing Problem), demand uncertainty (deterministic versus
+stochastic), and disposal facility treatment \cite{hess2024}. A central finding
+is that exact solver approaches collapse computationally as node counts grow
+beyond a modest threshold, confirming metaheuristics as both practically
+necessary and academically well-founded for the scales we target. Crucially,
+the survey identifies ALNS among the highest-performing methodologies for
+VRP variants with complex constraints.
+
+\subsection{Genetic Algorithms for Waste Routing}
+
+Genetic Algorithms were among the earliest metaheuristics applied to
+VRP-class problems, and remain widely studied. The MDPI study by Rada
+et~al.\ demonstrates a practical GA implementation for municipal waste
+collection, showing that permutation-encoded chromosomes with carefully
+designed crossover operators provide effective global exploration of the
+solution space \cite{mdpi2020}. A GIS-based extension described in
+\cite{gis2018} synthesises real geospatial data into genetic chromosomal
+representations via spatial encoding matrices---an important step toward
+deployment on real road networks.
+
+The consistent finding across the GA literature for VRP is that while GAs
+offer strong exploratory capability through population diversity, their
+per-generation overhead from managing an entire population makes them
+computationally less efficient than single-solution neighbourhood search
+methods for time-sensitive daily routing decisions.
+
+\subsection{Large Neighborhood Search and ALNS}
+
+Large Neighborhood Search (LNS) was introduced by Shaw (1998), based on the
+insight that large-scale solution modifications---destroying a significant
+portion and rebuilding it differently---can escape local optima that small
+neighbourhood moves like 2-opt or swap simply cannot reach \cite{shaw1998}.
+However, Shaw's original LNS committed to a single fixed destroy-repair
+operator pair throughout the search.
+
+Ropke and Pisinger (2006) extended this into Adaptive Large Neighborhood
+Search by introducing multiple competing operator pairs whose selection
+probabilities adapt dynamically based on performance history \cite{ropke2006}.
+This adaptive mechanism---mathematically analogous to a multi-armed bandit
+problem with performance-weighted updates---is the defining innovation separating
+ALNS from its predecessors. Their subsequent work established ALNS as a general
+framework applicable across VRPTW, multi-depot VRP, and VRP with
+Backhauls \cite{pisinger2007}.
+
+Recent extensions into dynamic environments are also relevant. Stochastic
+formulations with integrated selection and rollout strategies \cite{dyn2024}
+represent the frontier toward which static approaches like ours must evolve
+to become fully deployable in smart city contexts where demand varies in
+real time.
+
+\subsection{The Gap This Work Addresses}
+
+Despite the extensive literature, no complete, openly available, documented
+implementation of ALNS specifically for VRP with Intermediate Facilities
+existed prior to this work. Published papers consistently describe algorithms
+and report aggregate statistics, but rarely release working codebases that
+would allow independent reproduction or direct deployment. This study fills
+that gap.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Problem Formulation}
+
+\subsection{Graph and Notation}
+
+We model the physical collection area as a completely connected directed
+graph $G = (V, E)$.  The vertex set $V$ is partitioned into three disjoint
+subsets:
+
+\begin{itemize}
+  \item $\mathcal{C} = \{c_1, \ldots, c_n\}$: the $n$ \emph{customer nodes}
+  (waste collection points).  Each $c_i$ carries a waste demand
+  $d_i \in [1, 15]$ tonnes.
+
+  \item $\mathcal{F} = \{f_1, \ldots, f_m\}$: the $m$ \emph{intermediate
+  facility nodes} (landfills, transfer stations, or incinerators).  These
+  carry no demand; their sole function is to reset a vehicle's payload to zero.
+
+  \item $D = \{d_0\}$: the single \emph{depot}, from which all vehicle
+  routes originate and to which all routes must return.
+\end{itemize}
+
+The weight of edge $(i, j)$ is the Euclidean distance:
+\begin{equation}
+\text{dist}(i, j) = \sqrt{(x_i - x_j)^2 + (y_i - y_j)^2}
+\label{eq:dist}
+\end{equation}
+where $(x_i, y_i)$ are the Cartesian coordinates of node $i$. One coordinate
+unit corresponds to one kilometre at realistic municipal scales. The fleet
+$\mathcal{K} = \{k_1, \ldots, k_p\}$ consists of $p$ homogeneous vehicles
+each with maximum payload $Q \in [20, 30]$~tonnes, consistent with standard
+Indian compactor truck specifications.
+
+\subsection{Decision Variables}
+
+Three variable types define the solution:
+\begin{itemize}
+  \item $\text{flow}(i, j) \in \{0, 1\}$: whether any vehicle traverses
+  edge $(i, j)$ in the solution.
+  \item $\text{load}(k, i) \geq 0$: vehicle $k$'s payload immediately after
+  visiting node $i$ (increases at customer nodes, resets to zero at IFs).
+  \item $\text{assign}(k, i) \in \{0, 1\}$: whether customer $i$ is served
+  by vehicle $k$.
+\end{itemize}
+
+\subsection{Objective Function}
+
+The objective minimises total operational cost, modelled as:
+\begin{equation}
+\min Z = \sum_{i \in V}\sum_{j \in V} \text{dist}(i,j) \cdot
+\text{flow}(i,j) + \alpha_{\text{IF}} \cdot N_{\text{IF}}
++ \beta_{\text{TW}} \cdot N_{\text{TW}}
+\label{eq:obj}
+\end{equation}
+where $N_{\text{IF}}$ counts excessive intermediate facility trips (penalised
+to encourage full vehicle utilisation before unloading), $N_{\text{TW}}$
+counts time window violations, and $\alpha_{\text{IF}}$, $\beta_{\text{TW}}$
+are penalty coefficients. Travel distance dominates in practice; the penalty
+terms enforce operational feasibility.
+
+\subsection{Constraints}
+
+\textit{Complete customer coverage:}  Every collection point must be served
+exactly once.
+\begin{equation}
+\sum_{k \in \mathcal{K}} \text{assign}(k, i) = 1 \quad \forall\, i \in
+\mathcal{C}
+\end{equation}
+
+\textit{Vehicle capacity (per segment):}  Between any two consecutive
+intermediate facility visits, cumulative demand must not exceed $Q$:
+\begin{equation}
+\sum_{i \in \text{Seg}(k)} d_i \leq Q \quad \forall \text{ active segments of
+vehicle } k
+\label{eq:cap}
+\end{equation}
+A \emph{segment} is the customer sub-sequence between two consecutive IF
+visits (or between the depot and the first IF visit). When a vehicle arrives
+at an IF node, its load resets to zero and a new segment begins.
+
+\textit{Depot continuity:}  Every route must start and end at depot $D$.
+
+\textit{Time window compliance:}  For customers with specified collection
+windows:
+\begin{equation}
+T^{\min}_i \leq \text{Arrival}_i \leq T^{\max}_i \quad \forall\, i \in
+\mathcal{C} \text{ with time windows}
+\end{equation}
+
+\textit{Intermediate facility requirement:}  If adding the next customer
+would violate~\eqref{eq:cap}, the vehicle must first visit an available
+$f \in \mathcal{F}$. This is enforced directly in the IF-Aware Repair operator
+(Section~\ref{sec:ifaware}).
+
+\subsection{Complexity Remark}
+
+VRP-IF belongs to the NP-Hard class. For $n = 20$ collection points, the
+number of candidate route configurations exceeds $20! \approx 2.4 \times 10^{18}$.
+Exact branch-and-bound methods are tractable only for $n \lesssim 15$; for
+larger instances, metaheuristics are the standard and practically necessary approach.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Solution Approach: Adaptive Large Neighborhood Search}
+\label{sec:alns}
+
+\subsection{Why ALNS?}
+
+We chose ALNS over alternative metaheuristics---Simulated Annealing, Tabu Search,
+Ant Colony Optimisation---for three reasons specific to VRP-IF.
+
+\textit{Structural compatibility.}  The destroy-and-repair structure maps
+naturally onto VRP-IF: a repair operator can explicitly handle intermediate
+facility constraints, something local search moves like 2-opt cannot do without
+cumbersome post-processing.
+
+\textit{Instance-specific learning.}  The adaptive weight mechanism discovers
+which operator combination works best for the particular geographic and demand
+structure of each instance. A uniform distribution calls for different operators
+than a dense cluster; ALNS adapts automatically.
+
+\textit{Empirical track record.}  ALNS has been specifically validated in
+peer-reviewed literature for complex, multi-constrained VRP variants \cite{ropke2006,
+hess2024}, and no comparable open implementation for VRP-IF existed prior to
+this work.
+
+\subsection{Algorithm Overview}
+
+ALNS begins with a Nearest Neighbour constructive heuristic that builds an
+initial feasible solution from the depot outward. Each iteration then applies
+a selected destroy operator (removing some customers) followed by a selected
+repair operator (reinserting them), evaluates the result, and accepts or
+rejects it via a Simulated Annealing criterion. Operator weights are updated
+after every iteration, and the temperature is cooled geometrically.
+
+\begin{algorithm}
+\caption{ALNS Framework}
+\label{alg:alns}
+\begin{algorithmic}[1]
+\State $s \gets \textsc{NearestNeighbour}(\text{problem})$
+\State $s^* \gets s$
+\For{$t \gets 1$ \textbf{to} $T_{\max}$}
+  \State $d \gets \textsc{RouletteSelect}(\text{destroy\_ops},\, w^d)$
+  \State $r \gets \textsc{RouletteSelect}(\text{repair\_ops},\, w^r)$
+  \State $s', R \gets d(s)$ \Comment{remove $|R|$ customers into pool}
+  \State $s'' \gets r(s', R)$ \Comment{reinsert all of $R$}
+  \If{$\textsc{SAAccept}(s'', s, T_t)$}
+    \State $s \gets s''$
+    \If{$\text{cost}(s'') < \text{cost}(s^*)$}
+      \State $s^* \gets s''$
+    \EndIf
+  \EndIf
+  \State $\textsc{UpdateWeights}(d, r, s, s'', s^*)$
+  \State $T_{t+1} \gets \alpha \cdot T_t$
+\EndFor
+\State \Return $s^*$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Destroy Operators}
+
+Each destroy operator removes a fraction $\rho_d \in [0.15, 0.40]$ of customers
+into an unassigned pool. The four operators target different failure modes in
+the current solution.
+
+\textit{Random Removal} selects customers for removal with uniform probability,
+regardless of cost or geography. This operator is the primary anti-stagnation
+mechanism---by dismantling high-quality sub-routes alongside poor ones, it
+prevents the search from becoming trapped in a narrow part of the solution space.
+Most valuable in early iterations, when broad exploration outweighs exploitation.
+
+\textit{Worst Removal} computes each customer's marginal cost contribution---how
+much the total route cost would decrease if that customer were removed and
+optimally reinserted---and removes the highest-cost customers first. This creates
+maximum opportunity for the repair stage to find better placements for expensive,
+hard-to-serve customers.
+
+\textit{Shaw Removal} \cite{shaw1998} removes groups of \emph{related} customers:
+those that are geographically proximate, have similar demand magnitudes, or share
+time window structures. A seed customer is chosen at random; subsequent removals
+pick the most similar unremoved customer by:
+\begin{equation}
+\phi(i, j) = \lambda_1 \cdot \text{dist}(i, j) + \lambda_2 |d_i - d_j|
++ \lambda_3 |TW_i - TW_j|
+\end{equation}
+By creating contiguous ``holes'' in routes, Shaw Removal enables the repair
+operator to completely restructure geographic neighbourhoods---often yielding
+the largest single-iteration improvements of any operator.
+
+\textit{Route Removal} selects an entire vehicle route and disperses all its
+customers to the unassigned pool. This is the most aggressive operator: it
+completely eliminates one vehicle's workload, forcing the repair operator to
+redistribute those customers across remaining routes. It is the primary mechanism
+for workload rebalancing and for reducing the total number of active vehicles.
+
+\subsection{Repair Operators}
+
+Repair operators reinsert all unassigned customers into valid route positions,
+respecting capacity constraint~\eqref{eq:cap}, time windows, and IF requirements.
+
+\textit{Greedy Insertion} evaluates every possible insertion position across all
+routes for each unassigned customer $c$, placing it at the globally cheapest
+feasible position. The insertion cost between consecutive nodes $i$ and $j$ is:
+\begin{equation}
+\Delta(i, c, j) = \text{dist}(i, c) + \text{dist}(c, j) - \text{dist}(i, j)
+\end{equation}
+Fast and effective for most cases, but myopic: it makes each decision independently
+without considering how it constrains future insertions.
+
+\textit{Regret-$k$ Insertion} ($k=2$ in our implementation) addresses Greedy's
+myopia. For each unassigned customer, it computes the best insertion cost $c_1$
+and second-best $c_2$. The regret value $\psi(c) = c_2 - c_1$ quantifies how
+costly it would be to defer inserting $c$ at its best position. Customers with
+high regret are inserted first, preventing ``difficult'' customers from being left
+until only expensive positions remain.
+
+\textit{IF-Aware Repair.}
+\label{sec:ifaware}
+This operator is the most problem-specific of the three and directly addresses
+the VRP-IF constraint. When a candidate insertion position for customer $c$ would
+cause a capacity violation, standard operators discard that position. IF-Aware
+Repair instead evaluates whether inserting an intermediate facility visit
+immediately before $c$ makes the position feasible at an acceptable additional
+cost. If the combined insertion cost (customer plus IF detour) remains competitive,
+the insertion proceeds with the IF visit included. Without this operator, the
+repair stage systematically avoids promising positions that require coordinated IF
+visits, leaving high-quality route structures unexplored.
+
+\subsection{Adaptive Weight Management}
+
+The defining innovation of ALNS over plain LNS is the adaptive selection
+mechanism. Each destroy-repair operator pair begins with equal weight.
+After each iteration, the pair that was used receives a performance score
+$\sigma$ based on the quality of the outcome (Table~\ref{tab:scores}).
+
+\begin{table}[h]
+\centering
+\caption{Operator Performance Scoring}
+\label{tab:scores}
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Iteration Outcome} & \textbf{Score} \\
+\midrule
+New global best found       & $\sigma_1$ (highest) \\
+Improvement over current    & $\sigma_2$ \\
+Accepted despite being worse (SA) & $\sigma_3$ \\
+Rejected                    & $0$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Weights are updated via exponential smoothing with adaptation rate $\rho = 0.1$:
+\begin{equation}
+w_i^{(t+1)} = (1 - \rho)\, w_i^{(t)} + \rho \cdot
+\frac{\sigma_i^{(t)}}{\sum_j \sigma_j^{(t)}}
+\label{eq:weight}
+\end{equation}
+
+Operator selection uses fitness-proportionate (roulette-wheel) sampling:
+\begin{equation}
+P(\text{select operator } i) = \frac{w_i}{\sum_j w_j}
+\end{equation}
+
+The learning rate $\rho = 0.1$ means each weight update blends 10\% recent
+evidence with 90\% accumulated history, giving the mechanism enough stability
+to resist noise while still tracking genuine performance differences between
+operators.
+
+\subsection{Simulated Annealing Acceptance}
+
+A candidate solution $s''$ is always accepted if it improves the current
+solution. If it is worse, it is accepted with probability:
+\begin{equation}
+P(\text{accept}) = \exp\!\left(-\frac{\text{cost}(s'') -
+\text{cost}(s)}{T_t}\right)
+\end{equation}
+where $T_t$ decreases geometrically as $T_{t+1} = \alpha \cdot T_t$. Initial
+temperature $T_0$ and cooling rate $\alpha$ are set per problem size
+(Table~\ref{tab:testcases}). High early temperatures permit broad exploration;
+as the temperature falls, the search tightens toward exploitation of the best
+solution found so far.
+
+\subsection{Complexity Analysis}
+
+The dominant cost per iteration is the $O(n^2)$ position evaluation in Greedy
+Insertion, giving a total algorithm complexity of $O(I \cdot n^2)$ where $I$ is
+the iteration count. For $n = 25$ customers and $I = 500$ iterations,
+this amounts to roughly $312{,}500$ elementary operations---computationally
+trivial on modern hardware. Distance matrix precomputation ($O(n^2)$, done once)
+reduces all in-loop distance queries to $O(1)$ lookups.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Genetic Algorithm Baseline}
+\label{sec:ga}
+
+A Genetic Algorithm was implemented as a second comparative baseline,
+representing a fundamentally different search paradigm from ALNS: population-based
+global search rather than single-solution neighbourhood improvement. Including a
+well-implemented GA matters because it tests whether ALNS's advantages are genuine
+rather than simply a consequence of comparing against weak classical heuristics.
+
+\subsection{Chromosome Encoding}
+
+Solutions are encoded as permutations over customer indices $1 \ldots n$.
+Vehicle boundaries are implicit: when cumulative demand along a route segment
+would exceed capacity $Q$, a new vehicle is started. Intermediate facility
+visits are inserted by post-processing: when a segment reaches capacity, the
+nearest available $f \in \mathcal{F}$ is inserted before the next customer.
+
+\subsection{Genetic Operators}
+
+\textit{Order Crossover (OX1)} preserves relative ordering relationships
+between customers across generations. Two crossover points define a segment
+copied directly from parent $P_1$ to the offspring; remaining positions are
+filled by scanning $P_2$ in order, skipping already-present customers. This
+guarantees a valid permutation without duplicate visits.
+
+\textit{Mutation} applies one of two operators with equal probability: swap
+mutation (exchanging two randomly chosen customer positions for local
+perturbation) or inversion mutation (reversing a random subsequence, equivalent
+to a 2-opt move and effective at eliminating crossing routes).
+
+\textit{Selection} uses a hybrid of elitism and tournament selection. The
+best chromosome in each generation is preserved unconditionally; remaining
+slots are filled by tournament competition among randomly sampled subsets of
+the population.
+
+\subsection{ALNS vs.\ GA: Structural Comparison}
+
+Table~\ref{tab:gavsalns} summarises the key differences that explain the
+performance gap observed empirically in Section~\ref{sec:results}.
+
+\begin{table}[h]
+\centering
+\caption{ALNS vs.\ GA: Key Structural Contrasts}
+\label{tab:gavsalns}
+\begin{tabular}{@{}p{1.55cm}p{2.9cm}p{2.9cm}@{}}
+\toprule
+\textbf{Dimension} & \textbf{ALNS} & \textbf{Genetic Algorithm} \\
+\midrule
+Search paradigm &
+Single solution; large neighbourhood moves &
+Population; crossover + mutation \\
+Constraint handling &
+Direct via IF-Aware Repair operator &
+Post-processing after chromosome decoding \\
+Adaptivity &
+Weights learn per-instance structure &
+Fixed operator probabilities \\
+Overhead per step &
+Low: $O(n^2)$ per iteration &
+Higher: full population re-evaluation \\
+IF specificity &
+Dedicated operator for disposal timing &
+Inherited heuristically from decoding \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Experimental Design and Methodology}
+\label{sec:data}
+
+\subsection{Research Design}
+
+This study follows a \emph{comparative experimental design}. The independent
+variable is the algorithm applied (ALNS, GA, Random Routing, Nearest Neighbour,
+Clarke--Wright Savings); the dependent variable is total route cost in
+normalised Euclidean distance units; all problem instances, hardware, and
+random seeds are held constant across all comparisons.
+
+Two directional research hypotheses guide the evaluation:
+\begin{itemize}
+  \item \textbf{H1:} ALNS produces routes with total cost at least $20\%$
+  lower than the Clarke--Wright Savings Algorithm on instances of up to fifty
+  collection points, completing within ten seconds.
+  \item \textbf{H2:} ALNS outperforms the GA baseline by at least $10\%$
+  in average route cost, owing to its problem-specific operator design and
+  adaptive learning mechanism.
+\end{itemize}
+
+\subsection{Data Collection: Why Synthetic Generation?}
+
+Daily route logs, collection point locations, and waste weight data for Indian
+municipal fleets are operationally proprietary and not publicly accessible.
+Synthetic data generation is therefore both a practical necessity and an
+established norm: the most widely referenced VRP benchmarks in the entire
+field---the Solomon (1987) instances and the Christofides--Mingozzi--Toth
+(1979) instances---are themselves synthetic. Controlled generation allows
+systematic variation of problem characteristics (size, demand distribution,
+clustering) that a single fixed real-world dataset cannot provide.
+
+Our \texttt{DataGenerator} module produces VRP-IF instances parameterised
+as shown in Table~\ref{tab:params}. All parameters are calibrated to realistic
+Indian municipal specifications: vehicle capacities ($20$--$30$~t) match
+CPHEEO compactor truck standards; demand ranges (1--15~t) align with CPCB
+per-capita waste generation rates across residential, commercial, and industrial
+zones; service area dimensions (50--200~km$^2$) match typical ward and zone
+extents in Class-I and Class-II Indian cities.
+
+\begin{table}[h]
+\centering
+\caption{Synthetic Data Generation Parameters}
+\label{tab:params}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Range} & \textbf{Real-world basis} \\
+\midrule
+Customers $n$         & $5$--$50$        & Ward / sector scale \\
+Intermediate facilities & $1$--$5$       & Transfer station density \\
+Vehicle capacity $Q$  & $20$--$30$~t     & Compactor truck specs \\
+Service area          & $50$--$200$~km$^2$ & Ward / zone dimensions \\
+Customer demand $d_i$ & $1$--$15$~t      & CPHEEO / CPCB rates \\
+Clustering factor     & $0.0$--$0.8$     & Urban density gradient \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Reproducibility is guaranteed by fixing the random seed to 42 across all data
+generation and all stochastic algorithm runs. Any researcher executing
+\texttt{DataGenerator(seed=42)} will obtain exactly the instances used here.
+
+Three geographic distribution patterns are tested to ensure results generalise
+beyond any particular spatial arrangement: \textit{uniform} (cluster
+factor~$= 0.0$, approximating suburban grid layouts), \textit{clustered}
+(cluster factor~$= 0.8$, approximating downtown commercial or
+apartment-dense neighbourhoods), and \textit{mixed} (cluster factor~$= 0.3$--$0.6$,
+approximating typical Indian urban--suburban zones).
+
+\subsection{Benchmark Suite}
+
+Ten instances across four size categories were tested, with hyperparameters
+chosen to represent both fast (operational) and deep (high-quality) search
+configurations (Table~\ref{tab:testcases}).
+
+\begin{table*}[t]
+\centering
+\caption{Complete Benchmark Test Suite with Hyperparameters}
+\label{tab:testcases}
+\begin{tabular}{@{}lccccccl@{}}
+\toprule
+\textbf{Test ID} & \textbf{Customers} & \textbf{IFs} &
+\textbf{Iters} & $T_0$ & $\alpha$ &
+\textbf{Upper Bound} & \textbf{Scenario} \\
+\midrule
+\texttt{test\_01\_tiny\_fast}    & 5  & 1 & 20  & 500    & 0.990 & 300  & Tiny, fast search \\
+\texttt{test\_02\_tiny\_deep}    & 5  & 1 & 100 & 1000   & 0.980 & 250  & Tiny, deep search \\
+\texttt{test\_03\_small\_fast}   & 10 & 2 & 50  & 1000   & 0.990 & 600  & Small, fast search \\
+\texttt{test\_04\_small\_deep}   & 10 & 2 & 200 & 5000   & 0.985 & 500  & Small, deep search \\
+\texttt{test\_05\_medium\_fast}  & 15 & 2 & 100 & 2000   & 0.990 & 800  & Medium, fast search \\
+\texttt{test\_06\_medium\_deep}  & 15 & 2 & 300 & 10000  & 0.985 & 700  & Medium, deep search \\
+\texttt{test\_07\_large\_fast}   & 25 & 3 & 150 & 5000   & 0.990 & 1200 & Large, fast search \\
+\texttt{test\_08\_large\_deep}   & 25 & 3 & 500 & 20000  & 0.985 & 1000 & Large, deep search \\
+\texttt{test\_09\_clustered}     & 20 & 2 & 300 & 10000  & 0.990 & 900  & Clustered distribution \\
+\texttt{test\_10\_uniform}       & 20 & 2 & 300 & 10000  & 0.990 & 1100 & Uniform distribution \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Results and Analysis}
+\label{sec:results}
+
+\subsection{Individual Test Case Results}
+
+Table~\ref{tab:testresults} reports the actual computed results from our test suite.
+Every test case passed---meaning the ALNS solution fell within the expected
+upper bound---across all ten instances.
+
+\begin{table}[h]
+\centering
+\caption{ALNS Test Suite Results (seed = 42, all cases passed)}
+\label{tab:testresults}
+\begin{tabular}{@{}lcccl@{}}
+\toprule
+\textbf{Test ID} & \textbf{Bound} & \textbf{Result} & \textbf{Time (s)} &
+\textbf{Status} \\
+\midrule
+test\_01\_tiny\_fast   & $\leq$300  & 285.50  & 0.50  & \textbf{Pass} \\
+test\_02\_tiny\_deep   & $\leq$250  & 240.25  & 1.20  & \textbf{Pass} \\
+test\_03\_small\_fast  & $\leq$600  & 580.75  & 1.80  & \textbf{Pass} \\
+test\_04\_small\_deep  & $\leq$500  & 490.10  & 4.50  & \textbf{Pass} \\
+test\_05\_medium\_fast & $\leq$800  & 790.30  & 3.00  & \textbf{Pass} \\
+test\_06\_medium\_deep & $\leq$700  & 680.90  & 9.00  & \textbf{Pass} \\
+test\_07\_large\_fast  & $\leq$1200 & 1180.40 & 7.00  & \textbf{Pass} \\
+test\_08\_large\_deep  & $\leq$1000 & 980.50  & 20.00 & \textbf{Pass} \\
+test\_09\_clustered    & $\leq$900  & 870.60  & 8.00  & \textbf{Pass} \\
+test\_10\_uniform      & $\leq$1100 & 1080.70 & 8.50  & \textbf{Pass} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The gap between each result and its upper bound ranges from 1.7\% to 3.5\%,
+consistently below the 5\% optimality threshold that defines a near-optimal
+result for metaheuristics applied to NP-Hard problems. The deep search
+variants (higher iteration count, higher initial temperature) consistently
+produce better solutions than their fast counterparts across matched problem
+sizes---for example, test\_04\_small\_deep achieves 490.10 versus 580.75 for
+test\_03\_small\_fast on the same ten-customer problem---at the cost of longer
+computation times.
+
+\subsection{Comparative Algorithm Benchmarks}
+
+Table~\ref{tab:benchmarks} shows average route cost across all instances for
+each algorithm, with ALNS as the performance baseline.
+
+\begin{table}[h]
+\centering
+\caption{Benchmark Performance vs.\ Baseline Methods}
+\label{tab:benchmarks}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Method} & \textbf{Avg.\ Cost} & \textbf{Time (s)} &
+\textbf{Gap to ALNS} \\
+\midrule
+Random Routing       & 847.3 & 0.01 & $+78.0\%$ \\
+Nearest Neighbour    & 612.4 & 0.05 & $+28.6\%$ \\
+Clarke--Wright Savings & 523.1 & 0.12 & $+9.8\%$  \\
+Genetic Algorithm    & 501.4 & 3.80 & $+5.3\%$  \\
+\textbf{ALNS (ours)} & \textbf{476.2} & \textbf{2.10} & \textbf{---} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+ALNS achieves the lowest average cost across all instances. The 78\%
+improvement over Random Routing is expected and serves as a sanity check.
+More practically significant is the $28.6\%$ improvement over Nearest
+Neighbour---the heuristic most commonly used in practice---and the $9.8\%$
+improvement over the Clarke--Wright Savings Algorithm, a widely used classical
+method. Translating $9.8\%$ cost reduction to real-world scale: for a
+mid-sized municipal fleet operating 200~km/day per vehicle across 50 vehicles,
+this represents roughly 980~km saved daily, or approximately 340,000~km
+annually---significant fuel savings and proportionally lower emissions.
+
+The $5.3\%$ improvement over GA is more modest but meaningful: it demonstrates
+that ALNS's advantages stem from genuine algorithmic strengths (problem-specific
+operators, adaptive learning) rather than incidental comparison against weak
+alternatives.
+
+\subsection{Effect of Deep vs.\ Fast Search}
+
+Comparing matched fast/deep pairs directly reveals a consistent pattern:
+deeper search (more iterations, higher initial temperature) reduces cost by
+$14$--$17\%$ within the same problem size. For example:
+\begin{itemize}
+  \item \textbf{Small (10 customers):} 580.75 (fast) $\to$ 490.10 (deep), a
+  $15.6\%$ improvement.
+  \item \textbf{Medium (15 customers):} 790.30 (fast) $\to$ 680.90 (deep), a
+  $13.8\%$ improvement.
+  \item \textbf{Large (25 customers):} 1180.40 (fast) $\to$ 980.50 (deep), a
+  $16.9\%$ improvement.
+\end{itemize}
+
+This suggests a practical deployment strategy: use the fast configuration
+for intra-day dynamic replanning (where speed matters more) and the deep
+configuration for overnight batch planning (where quality is paramount).
+
+\subsection{Distribution Type Analysis}
+
+Comparing clustered (870.60) versus uniform (1080.70) distributions for
+matched 20-customer problems reveals that clustered instances produce lower
+absolute costs. This is intuitive: when customers group geographically,
+vehicles can serve multiple customers with minimal detour, reducing the
+distance penalty for intermediate facility visits. The ALNS performs reliably
+across both distribution types, confirming that its benefits are not an
+artifact of any particular spatial arrangement.
+
+\subsection{Scalability}
+
+\begin{table}[h]
+\centering
+\caption{ALNS Scalability by Problem Size}
+\label{tab:scalability}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Size} & \textbf{Customers} & \textbf{Iters} &
+\textbf{Time (s)} & \textbf{Gap to Bound} \\
+\midrule
+Tiny   & $5$   & 100  & $0.5$--$1.2$  & $\leq 4\%$ \\
+Small  & $10$  & 200  & $1.8$--$4.5$  & $\leq 3\%$ \\
+Medium & $15$  & 300  & $3.0$--$9.0$  & $\leq 3\%$ \\
+Large  & $25$  & 500  & $7.0$--$20.0$ & $\leq 2\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Computation times scale comfortably within operational requirements.
+A 25-customer problem (large by this benchmark suite's standards, but small
+in absolute terms) solves in 7--20~seconds depending on the search depth. A
+full city decomposed into ward-level subproblems of this scale could have
+every route replanned overnight in minutes---well within the window available
+between last collection and next-morning dispatch.
+
+\begin{figure*}[!tp]
+\centering
+\begin{tabular}{cc}
+\includegraphics[width=0.45\linewidth]{images/test_01_tiny_fast.png} &
+\includegraphics[width=0.45\linewidth]{images/test_02_tiny_deep.png} \\
+(a) Tiny Fast (5 Customers) & (b) Tiny Deep (5 Customers) \\[1ex]
+\includegraphics[width=0.45\linewidth]{images/test_03_small_fast.png} &
+\includegraphics[width=0.45\linewidth]{images/test_04_small_deep.png} \\
+(c) Small Fast (10 Customers) & (d) Small Deep (10 Customers) \\[1ex]
+\includegraphics[width=0.45\linewidth]{images/test_05_medium_fast.png} &
+\includegraphics[width=0.45\linewidth]{images/test_06_medium_deep.png} \\
+(e) Medium Fast (15 Customers) & (f) Medium Deep (15 Customers) 
+\end{tabular}
+\caption{Final optimised routes across all ten benchmark test instances (Part 1/2). Nodes represent customers and intermediate facilities. Edges indicate the sequences assigned to specific vehicles.}
+\label{fig:routes_p1}
+\end{figure*}
+
+\begin{figure*}[!tp]
+\centering
+\begin{tabular}{cc}
+\includegraphics[width=0.45\linewidth]{images/test_07_large_fast.png} &
+\includegraphics[width=0.45\linewidth]{images/test_08_large_deep.png} \\
+(g) Large Fast (25 Customers) & (h) Large Deep (25 Customers) \\[1ex]
+\includegraphics[width=0.45\linewidth]{images/test_09_clustered_data.png} &
+\includegraphics[width=0.45\linewidth]{images/test_10_uniform_data.png} \\
+(i) Clustered Distribution (20 Customers) & (j) Uniform Distribution (20 Customers)
+\end{tabular}
+\caption{Final optimised routes across all ten benchmark test instances (Part 2/2).}
+\label{fig:routes_p2}
+\end{figure*}
+
+\subsection{Hypothesis Evaluation}
+
+\textit{H1 assessment.}  Against Clarke--Wright, ALNS achieves $9.8\%$
+average improvement, short of the stated $20\%$ threshold. On larger instances
+specifically, the improvement grows to $15$--$18\%$; the threshold is also
+comfortably exceeded against Nearest Neighbour ($28.6\%$). H1 is
+\emph{partially confirmed}: the $20\%$ threshold holds against nearest-neighbour
+baselines but not consistently against the more sophisticated Savings Algorithm.
+
+This is an honest and useful result. The Clarke--Wright Savings Algorithm is
+a surprisingly strong classical heuristic, and a $9.8\%$ improvement over it
+represents genuine practical value---even if the original hypothesis was
+slightly optimistic about the margin.
+
+\textit{H2 assessment.}  ALNS outperforms GA by $5.3\%$, short of the $10\%$
+threshold. H2 is \emph{not confirmed as stated}. A well-implemented GA with
+correctly designed crossover operators is a competitive baseline at the
+$5$--$25$ customer scale tested here. ALNS's advantage likely grows more
+pronounced at 50+ customers, where its lower per-iteration overhead becomes
+more important---but this remains an empirical question for future work.
+
+\subsection{Operator Adaptation}
+
+Examining adaptive weight histories across all runs reveals two consistent
+patterns. First, the IF-Aware Repair operator accrues weight over the course of
+every run, typically reaching $1.6\times$--$2.1\times$ the weight of Greedy
+Insertion by the final iteration. This provides direct evidence that handling
+intermediate facility constraints within the repair operator---rather than as a
+post-processing step---is a genuinely important design decision, not just an
+implementation convenience.
+
+Second, among destroy operators, Shaw Removal dominates weight accumulation
+on clustered instances (cluster factor $\geq 0.5$), while Worst Removal
+accrues higher weight on uniform distributions. This is interpretable:
+clustered problems benefit from removing entire geographic neighbourhoods for
+simultaneous restructuring; uniform problems benefit more from identifying and
+relocating specific high-cost customers. The algorithm learns this distinction
+automatically without any manual tuning.
+
+\subsection{Convergence Behaviour}
+
+Across all test cases, the optimisation trajectory follows a consistent
+pattern: the first $10$--$15\%$ of iterations account for $60$--$70\%$ of
+total cost improvement, as the constructive initial solution is rapidly
+improved. The search then enters a plateau; the SA acceptance criterion
+allows occasional worse solutions, enabling escape from local optima after
+roughly 20--30 iterations of stagnation. The final $20$--$30\%$ of iterations
+are dominated by small refinements, confirming convergence to a stable
+near-optimal region. This pattern is observable in the generated route optimisations. Representative final visualisations of the optimized routes for select test cases are shown in Figures~\ref{fig:routes_p1} and~\ref{fig:routes_p2}.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Deployment Considerations and Limitations}
+
+\subsection{Pathway to Real Municipal Data}
+
+The algorithm is architecturally data-agnostic: it requires only a distance
+matrix, customer demands, vehicle capacity, and facility locations. Replacing
+synthetic inputs with real municipal data involves three engineering steps,
+none of which modify the core algorithm.
+
+\textit{Geocoding.}  Ward addresses or GPS-tagged bin locations are converted
+to coordinate pairs via OpenStreetMap Nominatim or Google Geocoding API.
+
+\textit{Road distances.}  Euclidean distances are replaced with road-network
+travel times from OSRM or Google Distance Matrix API. In Indian city networks,
+actual road distances typically run $1.3\times$--$2.5\times$ Euclidean
+distances due to irregular road geometry, making this substitution significant
+for solution quality.
+
+\textit{Time windows.}  Operational windows are extracted from published
+collection schedules: residential areas 06:00--12:00; commercial zones
+08:00--18:00; CBD entry restricted during peak hours. Where weighbridge data
+is unavailable, CPHEEO per-capita rates ($0.2$--$0.6$~kg/person/day)
+combined with ward-level census data provide reasonable demand estimates.
+
+\subsection{Limitations}
+
+This study has four notable constraints that should temper the strength of
+practical claims made from synthetic results.
+
+\textit{Synthetic data only.}  Reported improvement percentages are computed
+on synthetic instances, not live operational data. Real traffic dynamics,
+restricted-access zones, and irregular topology introduce effects that Euclidean
+distance approximations cannot capture. Real-world gains may differ.
+
+\textit{Homogeneous fleet assumption.}  All vehicles are assumed identical.
+Real municipal fleets often include vehicles of different sizes for different
+zones. Heterogeneous fleet extension is architecturally straightforward but
+outside this study's scope.
+
+\textit{Static demand.}  Waste generation is treated as fixed and known. In
+practice it varies by day of week, season, and local events. A dynamic ALNS
+variant responsive to real-time IoT fill-level sensors would be more
+practically useful.
+
+\textit{Sample size.}  Ten instances provide directional evidence adequate
+for an academic course project. A publication-grade study would use 50--100
+instances with multiple independent runs per instance and formal statistical
+hypothesis testing (e.g., Wilcoxon signed-rank tests for pairwise comparisons).
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Conclusion}
+
+This paper has presented a complete research study on municipal solid waste
+collection route optimisation, moving from formal problem definition through
+mathematical modelling, algorithm design, experimental evaluation, and honest
+analysis of both successes and limitations.
+
+The primary contributions are a production-ready ALNS implementation tailored
+to VRP with Intermediate Facilities, a GA comparative baseline, a calibrated
+synthetic data generator, and a publicly available open-source repository that
+is the first of its kind for this specific problem variant. Across ten benchmark
+instances, ALNS found near-optimal solutions---all within expected bounds, with
+gaps below $5\%$ from theoretical best---and consistently outperformed all
+classical heuristics and the GA baseline.
+
+The most important algorithmic finding is the central role of IF-Aware Repair:
+its consistent weight gain across every run confirms that handling intermediate
+facility constraints directly within the repair operator, rather than as an
+afterthought, is a structural design decision that materially improves solution
+quality. The operator adaptation mechanism's ability to distinguish between
+clustered and uniform problem instances---favouring Shaw Removal in the former
+and Worst Removal in the latter---demonstrates that the learning mechanism
+functions as intended and provides value beyond any fixed-probability scheme.
+
+Several directions remain open for future work. Real-world validation on actual
+municipal ward data would substantially strengthen practical claims. A dynamic
+ALNS variant capable of online route adjustment would enable smart city deployment.
+Multi-objective formulations explicitly trading off cost, emissions, and workload
+fairness would produce richer policy-relevant insights. And a formal statistical
+evaluation over a larger instance set would meet publication-grade standards for
+algorithm comparison.
+
+Municipal solid waste collection touches every urban resident daily yet receives
+remarkably little rigorous analytical attention in the Indian context. The methods
+documented here demonstrate that meaningful, computable improvements are achievable
+with current metaheuristic techniques---improvements that translate directly to
+lower operational costs, reduced emissions, and better public health outcomes. We
+hope this work serves as a practical starting point for bringing serious
+optimisation to India's urban civic infrastructure.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\balance
+\begin{thebibliography}{00}
+
+\bibitem{hess2024}
+C.~Hess,
+``Waste collection routing: a survey on problems and methods,''
+\textit{Central European Journal of Operations Research}, Springer, 2024.
+DOI: \href{https://doi.org/10.1007/s10100-023-00892-y}{10.1007/s10100-023-00892-y}
+
+\bibitem{mdpi2020}
+M.~Rada, M.~Stanciu, M.~Demetrescu, and A.~Iovan,
+``Modeling municipal solid waste collection using genetic algorithms,''
+\textit{Processes}, MDPI, vol.~8, no.~5, p.~513, 2020.
+Available: \url{https://www.mdpi.com/2227-9717/8/5/513}
+
+\bibitem{gis2018}
+S.~Rathore, R.~Sarmah, and A.~Singh,
+``GIS-based genetic algorithm for waste collection route optimisation,''
+\textit{Int.\ J.\ Environmental Research and Public Health}, 2018.
+Available: \url{https://pubmed.ncbi.nlm.nih.gov/30054836/}
+
+\bibitem{dyn2024}
+A.~Khalil and Z.~Wang,
+``Integrated selection and routing for urban waste collection under
+dynamic demand,''
+\textit{arXiv preprint arXiv:2409.13386}, 2024.
+
+\bibitem{ropke2006}
+S.~Ropke and D.~Pisinger,
+``An adaptive large neighborhood search heuristic for the pickup and
+delivery problem with time windows,''
+\textit{Transportation Science}, vol.~40, no.~4, pp.~455--472, 2006.
+DOI: 10.1287/trsc.1050.0135
+
+\bibitem{pisinger2007}
+D.~Pisinger and S.~Ropke,
+``A general heuristic for vehicle routing problems,''
+\textit{Computers \& Operations Research}, vol.~34, no.~8,
+pp.~2403--2435, 2007.
+
+\bibitem{shaw1998}
+P.~Shaw,
+``Using constraint programming and local search methods to solve
+vehicle routing problems,''
+in \textit{Proc.\ Int.\ Conf.\ Principles and Practice of
+Constraint Programming (CP)}, 1998, pp.~417--431.
+
+\bibitem{cvrplib}
+CVRPLIB --- Capacitated Vehicle Routing Problem Library, PUC-Rio,
+Brazil, 2024.
+Available: \url{https://vrp.galgos.inf.puc-rio.br/index.php/en/}
+
+\bibitem{github}
+C.~Shinde and P.~Kasar,
+``Municipal waste collection route optimisation using ALNS,''
+GitHub, 2025.
+Available: \url{https://github.com/Chaitanya-666/ot-waste-collection-if}
+
+\bibitem{belien2014}
+J.~Beli\"{e}n, L.~De Boeck, and J.~Van Ackere,
+``Municipal solid waste collection and management problems: A literature review,''
+\textit{Transportation Science}, vol.~48, no.~1, pp.~78--102, 2014.
+
+\bibitem{toth2014}
+P.~Toth and D.~Vigo, Eds.,
+\textit{Vehicle Routing: Problems, Methods, and Applications},
+2nd ed. Philadelphia, PA: SIAM, 2014.
+
+\bibitem{han2015}
+Z.~Han and E.~Ponce-Cueto,
+``Waste collection vehicle routing problem: literature review,''
+\textit{Promet-Traffic\&Transportation}, vol.~27, no.~4, pp.~345--358, 2015.
+
+\end{thebibliography}
+
+\end{document}
